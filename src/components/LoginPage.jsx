@@ -46,7 +46,7 @@ const LoginPage = ({ onLoginSuccess }) => {
   const [otpError, setOtpError] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
-
+ 
   useEffect(() => {
     const savedArchitect = localStorage.getItem('architect_session');
     if (savedArchitect) {

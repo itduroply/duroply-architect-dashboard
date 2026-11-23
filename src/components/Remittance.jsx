@@ -4,15 +4,10 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {  Box,  Typography,  Button,  Card,  CardContent,  Table,  TableBody,  TableCell,  TableContainer,  TableHead,  TableRow, 
   Paper,  Dialog,  DialogTitle,  DialogContent,  DialogActions,  TextField,  CircularProgress,  IconButton,  Chip, 
-  Stack, FormControl,  InputLabel,  Select,  MenuItem,  Alert,} from '@mui/material';
+  Stack, FormControl,  InputLabel,  Select,  MenuItem,  Alert, Checkbox,} from '@mui/material';
 import {  AccountBalanceWallet,  CheckCircle,  AccessTime,  GetApp,  Close,  ArrowForward,  Security,  NotificationsActive, InfoOutlined} from '@mui/icons-material';
 
-// Remittance rows come from the admin app and Excel imports, so the account
-// number column and status casing are not reliable. Match the way the admin
-// app does: account number column, or the account number at the start of
-// architect_name ("<account> | <name>"), and status case-insensitively.
-// Remittances linked to the architect's payout requests are matched by
-// transaction_id as well, the same link the admin Payout page uses.
+
 const remittanceAccountFilter = (accountNumber, payoutIds = []) => {
   const filters = [`account_number.eq.${accountNumber}`, `architect_name.ilike.${accountNumber}*`];
   if (payoutIds.length > 0) filters.push(`transaction_id.in.(${payoutIds.join(',')})`);
@@ -22,11 +17,6 @@ const remittanceAccountFilter = (accountNumber, payoutIds = []) => {
 const isRemittanceStatus = (item, status) =>
   String(item.status || '').trim().toLowerCase() === status;
 
-// payout_request is what takes money out of the balance. Same staging as the
-// admin Payout page: a request is settled once its linked remittance
-// (remittances.transaction_id = payout_request.id) is Paid; until then it is
-// in progress, whether still in Queue or already Made. Remittances not linked
-// to any payout request (direct entries) are counted on their own.
 const computePayoutTotals = (payouts, remits) => {
   const remitByPayoutId = new Map();
   remits.forEach(r => {
@@ -60,6 +50,51 @@ const computePayoutTotals = (payouts, remits) => {
   return { settled, inProgress, payoutsWithoutRemittance };
 };
 
+// Design Partner+ Programme Terms v0.5, shown before a payout request.
+// Wording is copied as supplied. Bracketed items are open placeholders in v0.5.
+
+const TERMS_SUMMARY = [
+  ['Eligibility', 'Registered architects and interior designers, 18 or over. Government and PSU staff and Duroply trade partners are not eligible.'],
+  ['Benefit', 'Verified Sheets × Rate Table rate, on Duroply-approved supplies only.'],
+  ['Exclusions', 'Government, PSU and publicly funded projects, and projects where your client contract forbids supplier payments.'],
+  ['Payment', 'Quarterly, to your own bank account, after TDS. Minimum ₹5,000.'],
+];
+
+const TERMS_SECTIONS = [
+  { h: '1. The Programme', items: [
+    ['1.1', `Design Partner+ (the "Programme") is offered by Duroply Industries Limited ("Duroply") to architects and interior designers in India. Participation is voluntary.`],
+    ['1.2', `A benefit is earned on Duroply products supplied to sites linked to you and approved by Duroply, calculated as Verified Sheets × the rate in the Design Partner+ Rate Table in force.`],
+  ]},
+  { h: '2. Eligibility', items: [
+    ['2.1', `Open to architects registered with the Council of Architecture and to interior designers, aged 18 or over.`],
+    ['2.2', `Not open to employees or office holders of any government body or public sector undertaking; Duroply employees and their relatives; Duroply dealers, distributors and DMIs; Duro Superstars contractors; and Duroply consultants.`],
+    ['2.3', `Employees of a firm require their employer's written consent.`],
+  ]},
+  { h: '3. Benefits', items: [
+    ['3.1', `Only supplies approved by Duroply and submitted within 30 days of delivery qualify. Rejected, unverified or wrongly coded supplies do not.`],
+    ['3.2', `No benefit is paid on projects of government bodies or public sector undertakings, on publicly funded projects including government tenders, or where your client contract forbids supplier payments. Duroply's decision on a project's eligibility is final.`],
+    ['3.3', `Benefits are personal and cannot be transferred to any other person or firm.`],
+  ]},
+  { h: '4. Payment and tax', items: [
+    ['4.1', `Benefits are paid quarterly by bank transfer or UPI to an account in your name, never in cash. The minimum payment is ₹5,000; smaller balances carry forward without expiry.`],
+    ['4.2', `Duroply may pay through its authorised disbursement partner, [name].`],
+    ['4.3', `Benefits are your income. Duroply deducts tax at source under the Income-tax Act, 2025 and issues a TDS certificate. A valid PAN is mandatory. GST-registered participants may be asked for a tax invoice.`],
+    ['4.4', `Any query on a payment must be raised within 15 days of its release.`],
+  ]},
+  { h: '5. Holds, recovery and changes', items: [
+    ['5.1', `Duroply may hold payments during verification, and may recover amounts paid in error, on excluded projects or on false claims.`],
+    ['5.2', `Either party may end participation by written notice. Approved amounts will be paid, except in case of fraud or a false declaration.`],
+    ['5.3', `Duroply will give 30 days' notice before changing the Rate Table or these Terms, or closing the Programme. Changes apply only to supplies approved after they take effect.`],
+  ]},
+  { h: '6. Personal data', items: [
+    ['6.1', `Duroply processes your personal data under the Digital Personal Data Protection Act, 2023, only to run the Programme and meet its legal obligations. Data is shared only with Duroply's disbursement partner, banks, sales system provider and tax authorities, and is never sold. You may access, correct or erase your data, or withdraw consent, which ends your participation. Contact: [Grievance Officer, email, phone].`],
+  ]},
+  { h: '7. General', items: [
+    ['7.1', `Participation is non-exclusive and does not make you Duroply's agent or employee. Nothing restricts you from disclosing your participation. Duroply will not use your name or work in advertising without your written consent. Product guarantees and warranties are not affected.`],
+    ['7.2', `These Terms are governed by the laws of India. Courts at [Kolkata] have exclusive jurisdiction.`],
+  ]},
+];
+
 export default function Analytics({ account_number }) {
   const [remittances, setRemittances] = useState([]);
   const [ledgerData, setLedgerData] = useState([]);
@@ -70,6 +105,10 @@ export default function Analytics({ account_number }) {
   const [selectedRange, setSelectedRange] = useState('3');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // Terms gate: shown first every time the payout dialog opens.
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsChecked, setTermsChecked] = useState(false);
+  const [termsExpanded, setTermsExpanded] = useState(false);
   const [payoutAmount, setPayoutAmount] = useState('');
   const [formError, setFormError] = useState('');
   const [notification, setNotification] = useState({ show: false, message: '', type: 'success' });
@@ -317,6 +356,9 @@ export default function Analytics({ account_number }) {
   }, [resendCooldown]);
 
   const resetPayoutModal = () => {
+    setTermsAccepted(false);
+    setTermsChecked(false);
+    setTermsExpanded(false);
     setPayoutAmount('');
     setFormError('');
     setOtpStep(false);
@@ -1078,8 +1120,22 @@ export default function Analytics({ account_number }) {
         fullWidth
         maxWidth="sm"
         onClose={() => { if (!submitting && !otpLoading) { setIsModalOpen(false); resetPayoutModal(); } }}
-        PaperProps={{ sx: { borderRadius: '16px', p: 1, maxHeight: '90vh', overflowY: 'auto' } }}
+        PaperProps={{
+          sx: termsAccepted
+            ? { borderRadius: '16px', p: 1, maxHeight: '90vh', overflowY: 'auto' }
+            : { borderRadius: '12px', p: 0, maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', borderTop: '3px solid #ED1C24' }
+        }}
       >
+        {!termsAccepted ? (
+          <DialogTitle sx={{ m: 0, px: 3, py: 2, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 2, flexShrink: 0 }}>
+            <Typography component="span" sx={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', letterSpacing: '0.01em' }}>
+              Design Partner<span style={{ color: '#ED1C24' }}>+</span>
+            </Typography>
+            <IconButton size="small" onClick={() => { setIsModalOpen(false); resetPayoutModal(); }} sx={{ color: '#94a3b8', alignSelf: 'center' }}>
+              <Close sx={{ fontSize: '18px' }} />
+            </IconButton>
+          </DialogTitle>
+        ) : (
         <DialogTitle sx={{ m: 0, p: 3, pb: 2, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <Box>
             <Typography sx={{ fontSize: '18px', fontWeight: 600, color: '#0f172a' }}>
@@ -1090,10 +1146,76 @@ export default function Analytics({ account_number }) {
             <Close sx={{ fontSize: '18px' }} />
           </IconButton>
         </DialogTitle>
+        )}
 
-        <DialogContent dividers sx={{ borderColor: 'rgba(15, 23, 42, 0.05)', p: 3, display: 'flex', flexDirection: 'column', gap: 2.5, overflowY: 'visible' }}>
+        <DialogContent dividers sx={{ borderColor: 'rgba(15, 23, 42, 0.05)', p: 3, display: 'flex', flexDirection: 'column', gap: 2.5, overflowY: termsAccepted ? 'visible' : 'auto', flex: termsAccepted ? 'none' : '1 1 auto', minHeight: 0 }}>
 
-          {!otpStep ? (
+          {!termsAccepted ? (
+            <>
+              <Typography sx={{ fontSize: '20px', fontWeight: 700, color: '#0f172a', lineHeight: 1.3 }}>
+                Please review and accept the Programme Terms
+              </Typography>
+
+              <Box sx={{ borderTop: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                {TERMS_SUMMARY.map(([label, text]) => (
+                  <Box key={label} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '110px 1fr' }, gap: { xs: 0.25, sm: 2 }, py: 1.25, borderBottom: '1px solid rgba(15, 23, 42, 0.08)' }}>
+                    <Typography sx={{ fontSize: '10px', fontWeight: 700, color: '#94a3b8', letterSpacing: '0.08em', pt: '3px' }}>{label.toUpperCase()}</Typography>
+                    <Typography sx={{ fontSize: '12.5px', color: '#334155', lineHeight: 1.5 }}>{text}</Typography>
+                  </Box>
+                ))}
+              </Box>
+
+              <Box>
+                <Button
+                  onClick={() => setTermsExpanded(prev => !prev)}
+                  startIcon={<Typography component="span" sx={{ fontSize: '14px', fontWeight: 600, width: 18, height: 18, lineHeight: '16px', border: '1px solid #0f172a', borderRadius: '4px', textAlign: 'center' }}>{termsExpanded ? '−' : '+'}</Typography>}
+                  sx={{ textTransform: 'none', fontSize: '13px', fontWeight: 600, color: '#0f172a', p: 0, minWidth: 'auto' }}
+                >
+                  Full Programme Terms
+                </Button>
+                {termsExpanded && (
+                  <Box sx={{ mt: 1.5, pl: 2, borderLeft: '2px solid rgba(15, 23, 42, 0.1)' }}>
+                    {TERMS_SECTIONS.map((section) => (
+                      <Box key={section.h} sx={{ mb: 1.5 }}>
+                        <Typography sx={{ fontSize: '10px', fontWeight: 700, color: '#94a3b8', letterSpacing: '0.08em', mb: 0.5 }}>{section.h.toUpperCase()}</Typography>
+                        {section.items.map(([num, text]) => (
+                          <Typography key={num} sx={{ fontSize: '12px', color: '#475569', lineHeight: 1.55, mb: 0.75 }}>
+                            <strong style={{ color: '#0f172a' }}>{num}</strong> {text}
+                          </Typography>
+                        ))}
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </Box>
+
+              <Box
+                onClick={() => setTermsChecked(prev => !prev)}
+                sx={{
+                  display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 2.25, borderRadius: '12px', cursor: 'pointer',
+                  bgcolor: '#fffdf8',
+                  border: '1px solid',
+                  borderColor: termsChecked ? '#c9a24b' : 'rgba(201, 162, 75, 0.45)',
+                  borderLeft: '4px solid #c9a24b',
+                  boxShadow: termsChecked
+                    ? '0 4px 14px rgba(201, 162, 75, 0.28)'
+                    : '0 2px 8px rgba(15, 23, 42, 0.06)',
+                  transition: 'all 0.2s ease',
+                  '&:hover': { borderColor: '#c9a24b', boxShadow: '0 4px 14px rgba(201, 162, 75, 0.22)' },
+                }}
+              >
+                <Checkbox
+                  checked={termsChecked}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setTermsChecked(e.target.checked)}
+                  sx={{ p: 0.25, color: '#b8902f', '&.Mui-checked': { color: '#0f172a' } }}
+                />
+                <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#0f172a', lineHeight: 1.55 }}>
+                  I agree to the Programme Terms, confirm that my details are true and I am eligible, and consent to the use of my data as described.
+                </Typography>
+              </Box>
+            </>
+          ) : !otpStep ? (
             <>
               <Box sx={{ display: 'flex', gap: 1.5, bgcolor: '#fef3c7', p: 2, borderRadius: '8px', border: '1px solid #fde68a' }}>
                 <InfoOutlined sx={{ color: '#b45309', fontSize: '18px', mt: 0.2 }} />
@@ -1224,7 +1346,20 @@ export default function Analytics({ account_number }) {
         </DialogContent>
 
         <DialogActions sx={{ p: 3, pt: 2, gap: 2 }}>
-          {!otpStep ? (
+          {!termsAccepted ? (
+            <>
+              <Button variant="outlined" onClick={() => { setIsModalOpen(false); resetPayoutModal(); }} sx={{ flex: 1, textTransform: 'none', fontSize: '13px', fontWeight: 600, py: 1.2, borderRadius: '8px', color: '#0f172a', borderColor: '#0f172a', borderWidth: '1.5px', '&:hover': { borderColor: '#0f172a', borderWidth: '1.5px', bgcolor: 'rgba(15, 23, 42, 0.04)' } }}>Decline</Button>
+              <Button
+                variant="contained"
+                disabled={!termsChecked}
+                onClick={() => setTermsAccepted(true)}
+                endIcon={<ArrowForward />}
+                sx={{ flex: 1, textTransform: 'none', fontSize: '13px', fontWeight: 600, py: 1.2, borderRadius: '8px', background: '#0f172a', '&:hover': { background: '#0f172a' }, '&.Mui-disabled': { background: '#e2e8f0', color: '#94a3b8' } }}
+              >
+                Agree and continue
+              </Button>
+            </>
+          ) : !otpStep ? (
             <>
               <Button disabled={submitting} onClick={() => { setIsModalOpen(false); resetPayoutModal(); }} sx={{ flex: 1, textTransform: 'none', fontSize: '13px', fontWeight: 600, color: '#64748b' }}>Cancel</Button>
               <Button

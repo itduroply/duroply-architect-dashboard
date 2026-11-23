@@ -34,34 +34,41 @@ async function sendOTP(phone: string, otp: string): Promise<boolean> {
   const pinnacleHeader = Deno.env.get('PINNACLE_HEADER');
   const pinnacleDltEntityId = Deno.env.get('PINNACLE_DLT_ENTITY_ID');
   const pinnacleDltTemplateId = Deno.env.get('PINNACLE_DLT_TEMPLATE_ID');
-  const pinnacleApiUrl = Deno.env.get('PINNACLE_API_URL') || 'https://api.pinnacle.in/index.php/sms/send';
+  // Pinnacle JSON API: http(s)://<domain>/genericapi/JSONGenericReceiver. The domain is account-specific.
+  const pinnacleApiUrl = Deno.env.get('PINNACLE_API_URL');
 
-  if (!pinnacleAccessKey || !pinnacleHeader || !pinnacleDltEntityId || !pinnacleDltTemplateId) {
+  if (!pinnacleAccessKey || !pinnacleHeader || !pinnacleDltEntityId || !pinnacleDltTemplateId || !pinnacleApiUrl) {
     console.error('Pinnacle SMS credentials not configured');
     return false;
   }
 
   try {
     // Must match the DLT-registered template text exactly, or the operator drops the SMS.
-    const message = `Your Duroply Architect Portal verification code is ${otp}. This code will expire in 10 minutes. - Team DUROPLY`;
+    const message = `Your Design Partner + Verification code is ${otp} . It will expire in 10 min.\n\n\n- Team DUROPLY`;
 
-    // Pinnacle expects international format without '+', e.g. 918123456789
-    const digits = phone.replace(/\D/g, '');
-    const number = digits.length === 10 ? `91${digits}` : digits;
+    // Pinnacle JSON API document: 10-digit number (no +91), country code added via app_country/country_cd.
+    const number = phone.replace(/\D/g, '').slice(-10);
 
     const response = await fetch(pinnacleApiUrl, {
       method: 'POST',
       headers: {
-        'apikey': pinnacleAccessKey,
-        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Type': 'application/json',
       },
-      body: new URLSearchParams({
-        sender: pinnacleHeader,
-        numbers: number,
-        message,
-        messagetype: 'TXT',
-        dltentityid: pinnacleDltEntityId,
-        dlttempid: pinnacleDltTemplateId,
+      body: JSON.stringify({
+        version: '1.0',
+        accesskey: pinnacleAccessKey,
+        messages: [
+          {
+            dest: [number],
+            msg: message,
+            type: 'PM',
+            header: pinnacleHeader,
+            app_country: '1',
+            country_cd: '91',
+            dlt_entity_id: pinnacleDltEntityId,
+            dlt_template_id: pinnacleDltTemplateId,
+          },
+        ],
       }),
     });
 
@@ -72,11 +79,11 @@ async function sendOTP(phone: string, otp: string): Promise<boolean> {
       return false;
     }
 
-    // Pinnacle can return HTTP 200 with an EC10xx error code in the body
-    let result: { status?: string } | null = null;
+    // Pinnacle returns HTTP 200 even on rejection; success is status.code "200" / status.info "ACCEPTED"
+    let result: { status?: { code?: string; info?: string } } | null = null;
     try { result = JSON.parse(responseText); } catch { /* non-JSON body */ }
 
-    if (!result || String(result.status).toLowerCase() !== 'success') {
+    if (!result || String(result.status?.code) !== '200') {
       console.error('Pinnacle SMS API rejected request:', responseText);
       return false;
     }
@@ -89,9 +96,19 @@ async function sendOTP(phone: string, otp: string): Promise<boolean> {
   }
 }
 
+// Kill switch. true = no OTP is sent, so nobody can log in. Set to false and redeploy to reopen.
+const LOGIN_DISABLED = true;
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (LOGIN_DISABLED) {
+    return new Response(
+      JSON.stringify({ success: false, error: 'Login is temporarily unavailable. Please try again later.' }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+    );
   }
 
   try {

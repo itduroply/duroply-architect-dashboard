@@ -21,9 +21,19 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Kill switch. true = nobody can log in or verify a payout OTP. Set to false and redeploy to reopen.
+const LOGIN_DISABLED = true;
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
+  }
+
+  if (LOGIN_DISABLED) {
+    return new Response(
+      JSON.stringify({ success: false, error: 'Login is temporarily unavailable. Please try again later.' }),
+      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+    );
   }
 
   try {
