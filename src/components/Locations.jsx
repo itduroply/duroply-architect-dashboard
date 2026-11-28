@@ -28,6 +28,7 @@ import {
   HomeWorkOutlined as AddressIcon
 } from '@mui/icons-material';
 import { supabase } from '../supabaseClient';
+import { applyClaimCutoff } from '../utils/claimCutoff';
 
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
@@ -203,12 +204,12 @@ const LocationPage = ({ account_number }) => {
         // 2. Fetch ALL entries from commission_ledger
         const { data: ledgerEntries, error: ledgerError } = await supabase
           .from('commission_ledger')
-          .select('lead_id, product_sku, total_eligible_sheets, total_payout_amount, matrix_rate')
+          .select('lead_id, product_sku, total_eligible_sheets, total_payout_amount, matrix_rate, branch_name, claim_date')
           .in('lead_id', querySearchIds);
 
         if (ledgerError) console.error('❌ commission_ledger Error:', ledgerError);
 
-        const allClaims = ledgerEntries || [];
+        const allClaims = applyClaimCutoff(ledgerEntries);
 
         // 3. Fetch product catalog for pricing fallback
         const { data: productSkuMaster } = await supabase.from('product_sku_master').select('sku, price');

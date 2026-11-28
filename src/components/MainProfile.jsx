@@ -34,6 +34,8 @@ import {
 } from 'recharts';
 import { supabase } from '../supabaseClient';
 import { formatArchitectDisplayName } from './formatArchitectDisplayName';
+import { hasCutoffBranch, CLAIM_CUTOFF_LABEL } from '../utils/claimCutoff';
+import { fetchArchitectLedger } from '../utils/ledgerAccess';
 
 // ==========================================
 // 🎨 CORPORATE PALETTE ARCHITECTURE
@@ -128,6 +130,8 @@ const DashboardPage = ({ account_number }) => {
     bifurcation: { PW: { total: 0 }, BB: { total: 0 }, FD: { total: 0 }, Decorative: { total: 0 }, Other: { total: 0 } }
   });
   const [remittanceData, setRemittanceData] = useState({ paid: 0, pending: 0, tier: 'Silver' });
+  // True when the architect has claims in a branch that shows data only from the cutoff date.
+  const [showsCutoff, setShowsCutoff] = useState(false);
 
   const categoryDistributionRef = useRef(null);
 
@@ -140,18 +144,23 @@ const DashboardPage = ({ account_number }) => {
     const fetchLedgerMetrics = async () => {
       setLoading(true);
       try {
-        const { data: cData, error: cError } = await supabase
-          .from('commission_ledger')
-          .select('architect_name, product_sku, total_eligible_sheets, total_payout_amount, lead_id')
-          .ilike('architect_name', `${account_number}%`);
+        // Same lead-link rules as the admin dashboard, then the claim cutoff.
+        const { allRows, rows: cData, linkedRows } = await fetchArchitectLedger(
+          supabase, account_number,
+          'architect_name, product_sku, total_eligible_sheets, total_payout_amount, lead_id, branch_name, claim_date'
+        );
 
-        if (cError) throw cError;
+        setShowsCutoff(hasCutoffBranch(linkedRows));
 
         let computedSheets = 0, computedPayout = 0, resolvedName = 'MASTER ARCHITECT';
         const distinctLeads = new Set();
         const taxonomy = { PW: { total: 0 }, BB: { total: 0 }, FD: { total: 0 }, Decorative: { total: 0 }, Other: { total: 0 } };
 
-        if (cData && cData.length > 0) {
+        // The name comes from all rows, so it still shows when every claim is
+        // before the cutoff.
+        if (allRows && allRows.length > 0 && allRows[0].architect_name) resolvedName = allRows[0].architect_name;
+
+        if (cData.length > 0) {
           const primaryRowName = cData[0].architect_name;
           if (primaryRowName) resolvedName = primaryRowName;
 
@@ -182,7 +191,7 @@ const DashboardPage = ({ account_number }) => {
 
         let paidAmount = 0;
         if (remData && !remError) remData.forEach(r => { if (String(r.status || '').trim().toLowerCase() === 'paid') paidAmount += (Number(r.amount) || 0); });
-        const pendingAmount = computedPayout - paidAmount;
+        const pendingAmount = Math.max(0, computedPayout - paidAmount);
         
         setLedgerData({ architectName: resolvedName, totalSheets: computedSheets, totalPayout: computedPayout, uniqueLeadsCount: distinctLeads.size, bifurcation: taxonomy });
         setRemittanceData({ paid: paidAmount, pending: pendingAmount });
@@ -223,7 +232,7 @@ const DashboardPage = ({ account_number }) => {
   }
 
   const financialKpis = [
-    { title: 'lifetime earnings', value: `₹${ledgerData.totalPayout.toLocaleString()}`, unit: 'INR', icon: <TotalAmountIcon sx={{ color: '#1976d2', fontSize: 20 }} />, titleColor: '#1976d2' },
+    { title: showsCutoff ? `Claimed (${CLAIM_CUTOFF_LABEL} to today)` : 'lifetime earnings', value: `₹${ledgerData.totalPayout.toLocaleString()}`, unit: 'INR', icon: <TotalAmountIcon sx={{ color: '#1976d2', fontSize: 20 }} />, titleColor: '#1976d2' },
     { title: 'Amount Settled', value: `₹${remittanceData.paid.toLocaleString()}`, unit: 'INR', icon: <SettledIcon sx={{ color: '#2e7d32', fontSize: 20 }} />, titleColor: '#2e7d32' },
     { title: 'Amount Available For Redemption', value: `₹${remittanceData.pending.toLocaleString()}`, unit: 'INR', icon: <PendingIcon sx={{ color: '#d32f2f', fontSize: 20 }} />, titleColor: '#d32f2f' }
   ];

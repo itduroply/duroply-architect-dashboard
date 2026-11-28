@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { fetchArchitectLedger } from '../utils/ledgerAccess';
 import {  Box,  Typography,  Button,  Card,  CardContent,  Table,  TableBody,  TableCell,  TableContainer,  TableHead,  TableRow, 
   Paper,  Dialog,  DialogTitle,  DialogContent,  DialogActions,  TextField,  CircularProgress,  IconButton,  Chip, 
   Stack, FormControl,  InputLabel,  Select,  MenuItem,  Alert, Checkbox,} from '@mui/material';
@@ -174,14 +175,14 @@ export default function Analytics({ account_number }) {
       setRemittances(remittanceData || []);
 
       // 3. Fetch commission ledger
-      const { data: ledgerRows, error: ledError } = await supabase
-        .from('commission_ledger')
-        .select('lead_id, claim_date, claim_no, total_payout_amount, architect_name')
-        .ilike('architect_name', `${account_number}%`)
-        .order('claim_date', { ascending: true });
-
-      if (ledError) throw ledError;
-      setLedgerData(ledgerRows || []);
+      // Same lead-link rules as the admin dashboard, then the claim cutoff
+      // (cutoff-branch claims before 01 Sep 2026 are hidden).
+      const { rows: ledgerRows } = await fetchArchitectLedger(
+        supabase, account_number,
+        'lead_id, claim_date, claim_no, total_payout_amount, architect_name, branch_name'
+      );
+      ledgerRows.sort((a, b) => String(a.claim_date || '').localeCompare(String(b.claim_date || '')));
+      setLedgerData(ledgerRows);
 
       setPayoutRequests(payoutData || []);
     } catch (error) {
@@ -199,8 +200,8 @@ export default function Analytics({ account_number }) {
 
   // REVISED LIFECYCLE FINANCIAL METRICS CALCULATION
   const financialMetrics = useMemo(() => {
+    // ledgerData already holds only this architect's rows (lead linked, cutoff applied).
     const totalEarned = ledgerData
-      .filter(item => item.architect_name && item.architect_name.includes(account_number))
       .reduce((sum, item) => sum + Number(item.total_payout_amount || 0), 0);
 
     // Every payout request reduces the balance: settled once its remittance is
@@ -210,7 +211,7 @@ export default function Analytics({ account_number }) {
     const netAvailableBalance = totalEarned - totalPaidOut - totalPending;
 
     const rawArchitectName = remittances[0]?.architect_name || 
-      ledgerData.find(item => item.architect_name?.includes(account_number))?.architect_name ||
+      ledgerData[0]?.architect_name ||
       'Valued Partner';
 
     return {
@@ -220,13 +221,13 @@ export default function Analytics({ account_number }) {
       netAvailableBalance: netAvailableBalance < 0 ? 0 : netAvailableBalance,
       primaryArchitectName: formatArchitectName(rawArchitectName)
     };
-  }, [remittances, ledgerData, payoutRequests, account_number, formatArchitectName]);
+  }, [remittances, ledgerData, payoutRequests, formatArchitectName]);
 
   const flattenedLedgerData = useMemo(() => {
     const list = [];
     const uniqueLeadIdsInOrder = [];
 
-    const filteredLedger = ledgerData.filter(item => item.architect_name && item.architect_name.includes(account_number));
+    const filteredLedger = ledgerData;
     
     // 1. Process items chronologically to track arrival sequence
     const chronologicalLedger = [...filteredLedger].sort((a, b) => new Date(a.claim_date) - new Date(b.claim_date));
@@ -302,7 +303,7 @@ export default function Analytics({ account_number }) {
     });
 
     return list;
-  }, [ledgerData, remittances, payoutRequests, account_number]);
+  }, [ledgerData, remittances, payoutRequests]);
 
   const targetViewDataset = useMemo(() => {
     if (activeTab === 'Pending') {
@@ -385,10 +386,14 @@ export default function Analytics({ account_number }) {
     setSubmitting(true);
 
     try {
-      const { data: freshLedger, error: freshLedgErr } = await supabase
-        .from('commission_ledger')
-        .select('architect_name, total_payout_amount')
-        .ilike('architect_name', `${account_number}%`);
+      // Same rows as the balance on screen: lead still linked, cutoff applied.
+      let freshLedger = [];
+      let freshLedgErr = null;
+      try {
+        ({ rows: freshLedger } = await fetchArchitectLedger(supabase, account_number, 'total_payout_amount'));
+      } catch (ledgerLoadError) {
+        freshLedgErr = ledgerLoadError;
+      }
       const { data: freshPayouts, error: freshPayErr } = await supabase
         .from('payout_request')
         .select('id, payout_amount, status')
@@ -408,7 +413,6 @@ export default function Analytics({ account_number }) {
           computePayoutTotals(freshPayouts || [], freshRemits || []);
 
         const currentEarned = (freshLedger || [])
-          .filter(item => item.architect_name && item.architect_name.includes(account_number))
           .reduce((sum, item) => sum + Number(item.total_payout_amount || 0), 0);
 
         const freshAvailable = currentEarned - currentPaid - currentQueue;
