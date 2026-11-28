@@ -1,4 +1,4 @@
-import { applyArchitectView } from './claimCutoff';
+import { applyArchitectView, showsCutoffLabel } from './claimCutoff';
 
 // Same rules as the admin dashboard (ArchitectAccounts.fetchLedgerData), so
 // both screens show the same payout for an architect:
@@ -91,8 +91,10 @@ export const fetchArchitectLedger = async (supabase, accountNumber, columns) => 
     // Every row of the architect, before any filter. Used for the display name.
     allRows: byName,
     // Rows the architect may see: lead still linked, cutoff applied.
-    rows: applyArchitectView(kept),
+    rows: applyArchitectView(kept, account),
     // Rows after the link check, before the cutoff. Used to decide labels.
     linkedRows: kept,
+    // True when the screen should label totals as "since 01 Sep 2026".
+    showsCutoff: showsCutoffLabel(kept, account),
   };
 };

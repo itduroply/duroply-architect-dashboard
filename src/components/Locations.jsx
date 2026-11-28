@@ -209,7 +209,7 @@ const LocationPage = ({ account_number }) => {
 
         if (ledgerError) console.error('❌ commission_ledger Error:', ledgerError);
 
-        const allClaims = applyArchitectView(ledgerEntries);
+        const allClaims = applyArchitectView(ledgerEntries, cleanAccNo);
 
         // 3. Fetch product catalog for pricing fallback
         const { data: productSkuMaster } = await supabase.from('product_sku_master').select('sku, price');

@@ -34,7 +34,7 @@ import {
 } from 'recharts';
 import { supabase } from '../supabaseClient';
 import { formatArchitectDisplayName } from './formatArchitectDisplayName';
-import { hasCutoffBranch, CLAIM_CUTOFF_LABEL } from '../utils/claimCutoff';
+import { CLAIM_CUTOFF_LABEL } from '../utils/claimCutoff';
 import { fetchArchitectLedger } from '../utils/ledgerAccess';
 
 // ==========================================
@@ -145,12 +145,12 @@ const DashboardPage = ({ account_number }) => {
       setLoading(true);
       try {
         // Same lead-link rules as the admin dashboard, then the claim cutoff.
-        const { allRows, rows: cData, linkedRows } = await fetchArchitectLedger(
+        const { allRows, rows: cData, showsCutoff: cutoffApplies } = await fetchArchitectLedger(
           supabase, account_number,
           'architect_name, product_sku, total_eligible_sheets, total_payout_amount, lead_id, branch_name, claim_date'
         );
 
-        setShowsCutoff(hasCutoffBranch(linkedRows));
+        setShowsCutoff(cutoffApplies);
 
         let computedSheets = 0, computedPayout = 0, resolvedName = 'MASTER ARCHITECT';
         const distinctLeads = new Set();
