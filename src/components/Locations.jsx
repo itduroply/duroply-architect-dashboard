@@ -28,7 +28,7 @@ import {
   HomeWorkOutlined as AddressIcon
 } from '@mui/icons-material';
 import { supabase } from '../supabaseClient';
-import { applyClaimCutoff } from '../utils/claimCutoff';
+import { applyArchitectView } from '../utils/claimCutoff';
 
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
@@ -209,7 +209,7 @@ const LocationPage = ({ account_number }) => {
 
         if (ledgerError) console.error('❌ commission_ledger Error:', ledgerError);
 
-        const allClaims = applyClaimCutoff(ledgerEntries);
+        const allClaims = applyArchitectView(ledgerEntries);
 
         // 3. Fetch product catalog for pricing fallback
         const { data: productSkuMaster } = await supabase.from('product_sku_master').select('sku, price');

@@ -28,3 +28,14 @@ export const applyClaimCutoff = (rows) => (rows || []).filter((row) => !isBefore
 // True when any row belongs to a cutoff branch, so screens can show the
 // "since 01 Sep 2026" label.
 export const hasCutoffBranch = (rows) => (rows || []).some((row) => isCutoffBranch(row?.branch_name));
+
+// What the architect sees. An architect with claims in any cutoff branch sees
+// only those branches' claims, from the cutoff date. This matches the admin
+// dashboard with that branch selected and the date range starting at the
+// cutoff. Claims in other branches are not shown to such an architect.
+// An architect with no cutoff-branch claim sees all claims, as before.
+export const applyArchitectView = (rows) => {
+  const list = rows || [];
+  if (!hasCutoffBranch(list)) return list;
+  return applyClaimCutoff(list.filter((row) => isCutoffBranch(row?.branch_name)));
+};

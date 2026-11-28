@@ -1,4 +1,4 @@
-import { applyClaimCutoff } from './claimCutoff';
+import { applyArchitectView } from './claimCutoff';
 
 // Same rules as the admin dashboard (ArchitectAccounts.fetchLedgerData), so
 // both screens show the same payout for an architect:
@@ -7,7 +7,7 @@ import { applyClaimCutoff } from './claimCutoff';
 //  - a lead transferred to this architect counts for them, even when the
 //    ledger row carries the old architect's name;
 //  - rows with zero sheets (conversion markers) are ignored.
-// The claim cutoff (01 Sep 2026 for some branches) is applied last.
+// The claim cutoff (01 Sep 2026, cutoff branches only) is applied last.
 
 const CHUNK = 200;
 const PAGE = 1000;
@@ -91,7 +91,7 @@ export const fetchArchitectLedger = async (supabase, accountNumber, columns) => 
     // Every row of the architect, before any filter. Used for the display name.
     allRows: byName,
     // Rows the architect may see: lead still linked, cutoff applied.
-    rows: applyClaimCutoff(kept),
+    rows: applyArchitectView(kept),
     // Rows after the link check, before the cutoff. Used to decide labels.
     linkedRows: kept,
   };
