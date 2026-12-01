@@ -22,7 +22,7 @@ const corsHeaders = {
 };
 
 // Kill switch. true = nobody can log in or verify a payout OTP. Set to false and redeploy to reopen.
-const LOGIN_DISABLED = true;
+const LOGIN_DISABLED = false;
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
