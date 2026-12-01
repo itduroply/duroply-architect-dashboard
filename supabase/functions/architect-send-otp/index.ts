@@ -106,7 +106,7 @@ Deno.serve(async (req: Request) => {
 
   if (LOGIN_DISABLED) {
     return new Response(
-      JSON.stringify({ success: false, error: 'Login is temporarily unavailable. Please try again later.' }),
+      JSON.stringify({ success: false, error: 'Access denied,Please connect to Duro Team.' }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
     );
   }
@@ -145,6 +145,16 @@ Deno.serve(async (req: Request) => {
       if (!architectData) {
         return new Response(
           JSON.stringify({ success: false, denialReason: 'not_registered', error: 'Mobile number is not registered in our database.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+        );
+      }
+
+      // 1b. Login access is granted per architect on the admin dashboard
+      // (master_architect.login_eligible). Anything other than true is blocked,
+      // including a missing column, so no OTP is sent to a blocked number.
+      if (architectData.login_eligible !== true) {
+        return new Response(
+          JSON.stringify({ success: false, denialReason: 'login_blocked', error: 'You are not eligible for login.' }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
         );
       }

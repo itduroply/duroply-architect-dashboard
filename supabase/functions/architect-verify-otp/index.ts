@@ -31,7 +31,7 @@ Deno.serve(async (req: Request) => {
 
   if (LOGIN_DISABLED) {
     return new Response(
-      JSON.stringify({ success: false, error: 'Login is temporarily unavailable. Please try again later.' }),
+      JSON.stringify({ success: false, error: 'Access denied,Please connect to Duro Team.' }),
       { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
     );
   }
@@ -127,6 +127,14 @@ Deno.serve(async (req: Request) => {
     if (!architectData) {
       return new Response(
         JSON.stringify({ success: false, error: 'Architect profile not found.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
+      );
+    }
+
+    // An OTP asked for before the architect was blocked must not log them in.
+    if (architectData.login_eligible !== true) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'You are not eligible for login.' }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
       );
     }

@@ -11,22 +11,7 @@ const DESIGN_QUOTES = [
     line: 'Every space design with you.',
     
   },
-  // {
-  //   line: 'A plan is a decision, drawn.',
-  //   sub: 'What it is built from decides how long it holds.',
-  // },
-  // {
-  //   line: 'Detail is where a design is judged.',
-  //   sub: 'So is the material behind it.',
-  // },
-  // {
-  //   line: 'Every space begins as a drawing.',
-  //   sub: 'The rest follows from the choices you make.',
-  // },
-  // {
-  //   line: 'Every surface carries a signature.',
-  //   sub: 'Yours, long after the site is handed over.',
-  // },
+  
 ];
 
  const pickQuote = () => DESIGN_QUOTES[Math.floor(Math.random() * DESIGN_QUOTES.length)];
@@ -323,6 +308,15 @@ const LoginPage = ({ onLoginSuccess }) => {
                 </p>
                 <p className="modal-sub-message">
                   Please check the number or contact your dealer administration to complete your onboarding process.
+                </p>
+              </>
+            ) : denialReason === 'login_blocked' ? (
+              <>
+                <p className="modal-message">
+                  You are not eligible for login.
+                </p>
+                <p className="modal-sub-message">
+                  Login access has not been enabled for <strong>{mobile}</strong>. Please contact your account representative.
                 </p>
               </>
             ) : (
