@@ -97,7 +97,7 @@ async function sendOTP(phone: string, otp: string): Promise<boolean> {
 }
 
 // Kill switch. true = no OTP is sent, so nobody can log in. Set to false and redeploy to reopen.
-const LOGIN_DISABLED = true;
+const LOGIN_DISABLED = false;
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
