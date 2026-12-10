@@ -204,12 +204,17 @@ const LocationPage = ({ account_number }) => {
         // 2. Fetch ALL entries from commission_ledger
         const { data: ledgerEntries, error: ledgerError } = await supabase
           .from('commission_ledger')
-          .select('lead_id, product_sku, total_eligible_sheets, total_payout_amount, matrix_rate, branch_name, claim_date')
+          .select('lead_id, product_sku, total_eligible_sheets, total_payout_amount, matrix_rate, branch_name, claim_date, claim_no, status_date, payout_status')
           .in('lead_id', querySearchIds);
 
         if (ledgerError) console.error('❌ commission_ledger Error:', ledgerError);
 
-        const allClaims = applyArchitectView(ledgerEntries, cleanAccNo);
+        // Zero-sheet rows are dropped first, as on the admin page, so they do
+        // not move a product line's Last Approved Date for the cutoff.
+        const allClaims = applyArchitectView(
+          (ledgerEntries || []).filter((claim) => (parseFloat(claim.total_eligible_sheets) || 0) > 0),
+          cleanAccNo
+        );
 
         // 3. Fetch product catalog for pricing fallback
         const { data: productSkuMaster } = await supabase.from('product_sku_master').select('sku, price');

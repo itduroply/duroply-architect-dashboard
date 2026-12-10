@@ -1,29 +1,47 @@
-// Architects of these branches see only claims made on or after the cutoff
-// date. Other branches show all claims, as before.
+// Architects of these branches see only product lines approved on or after
+// the cutoff date. Other branches show all claims, as before.
+// Same rule as the admin Architect Accounts page
+// (architect-dashboard/src/components/pages/ArchitectAccounts.jsx).
 export const CLAIM_CUTOFF_DATE = '2026-09-01';
 export const CLAIM_CUTOFF_LABEL = '01 Sep 2026';
 
 const normalizeBranch = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // Compared after removing spaces and symbols, so "Tamil Nadu" and
-// "Tamilnadu" both match.
+// "Tamilnadu" both match. Keep this list the same as the admin dashboard
+// (architect-dashboard/src/utils/claimCutoff.js).
 const CUTOFF_BRANCHES = new Set(
-  ['Tamilnadu', 'North Karnataka', 'Central UP', 'East UP', 'Telangana'].map(normalizeBranch)
+  ['Tamilnadu', 'North Karnataka', 'Central UP', 'East UP', 'Telangana', 'Punjab'].map(normalizeBranch)
 );
 
 export const isCutoffBranch = (branchName) => CUTOFF_BRANCHES.has(normalizeBranch(branchName));
 
-// True when the ledger row must be hidden from the architect.
-// A cutoff-branch row with a missing or invalid claim date is hidden too,
-// because it cannot be shown to be on or after the cutoff.
-export const isBeforeCutoff = (row) => {
-  if (!isCutoffBranch(row?.branch_name)) return false;
-  const claimDate = String(row?.claim_date || '').slice(0, 10);
-  return !claimDate || claimDate < CLAIM_CUTOFF_DATE;
+// A product line on a lead: one line per SKU per lead, except converted
+// Nature's Signature rows, which get one line per claim.
+export const lineKeyOf = (row) => {
+  const lead = String(row?.lead_id || '').trim();
+  const sku = row?.product_sku || 'UNKNOWN';
+  const converted = row?.payout_status === 'Converted Nature Signature Target' ||
+    (/NATURESIGNATURE/i.test(sku) && !/NATURES[\s_]+SIGNATURE/i.test(sku));
+  return converted ? `${lead}|${sku}|${row?.claim_no || ''}` : `${lead}|${sku}`;
 };
 
-// Keep only the rows the architect may see.
-export const applyClaimCutoff = (rows) => (rows || []).filter((row) => !isBeforeCutoff(row));
+// Keep only the rows the architect may see. A cutoff-branch line counts only
+// if its latest Last Approved Date (status_date) is on or after the cutoff.
+// Once it counts, all of its claims count, including older ones. A line with
+// no status date is hidden, because it cannot be shown to be after the cutoff.
+export const applyClaimCutoff = (rows) => {
+  const list = rows || [];
+  const latest = {};
+  list.forEach((row) => {
+    if (!isCutoffBranch(row?.branch_name)) return;
+    const key = lineKeyOf(row);
+    const date = String(row?.status_date || '').slice(0, 10);
+    if (!latest[key] || date > latest[key]) latest[key] = date;
+  });
+  return list.filter((row) => !isCutoffBranch(row?.branch_name)
+    || (latest[lineKeyOf(row)] || '') >= CLAIM_CUTOFF_DATE);
+};
 
 // True when any row belongs to a cutoff branch, so screens can show the
 // "since 01 Sep 2026" label.

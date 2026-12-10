@@ -29,7 +29,8 @@ export const fetchArchitectLedger = async (supabase, accountNumber, columns) => 
   const wanted = new Set(
     String(columns).split(',').map((c) => c.trim()).filter(Boolean)
   );
-  ['lead_id', 'claim_no', 'product_sku', 'total_eligible_sheets', 'architect_name', 'branch_name', 'claim_date']
+  ['lead_id', 'claim_no', 'product_sku', 'total_eligible_sheets', 'architect_name', 'branch_name', 'claim_date',
+    'status_date', 'payout_status']
     .forEach((c) => wanted.add(c));
   const select = Array.from(wanted).join(', ');
 
