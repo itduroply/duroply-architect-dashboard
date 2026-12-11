@@ -498,7 +498,7 @@ export default function Analytics({ account_number }) {
 
       setIsModalOpen(false);
       resetPayoutModal();
-      showToast('Your payout request has been successfully submitted.');
+      showToast('request has been successfully submitted.');
       await fetchAnalyticsData();
     } catch (error) {
       setOtpError(error.message || 'Write execution failure on ledger database.');
