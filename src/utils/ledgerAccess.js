@@ -12,7 +12,28 @@ import { applyArchitectView, showsCutoffLabel } from './claimCutoff';
 const CHUNK = 200;
 const PAGE = 1000;
 
-const linkedAccountOf = (linkedArchitect) => String(linkedArchitect || '').split('|')[0].trim();
+// Leads pinned to one architect until the database is cleaned up. Keep this the
+// same as PRIMARY_ARCHITECT_BY_LEAD in the admin dashboard
+// (architect-dashboard/src/components/pages/ArchitectAccounts.jsx).
+// Such a lead carries two tags, e.g. "2504004363 | A, 2512000769 | B"; its sheets
+// count only for the pinned account, and the other tag is ignored.
+const PRIMARY_ARCHITECT_BY_LEAD = { LD2608000057: '2512000769' };
+
+// A lead can carry more than one tag. Each tag starts with a digit run and "|".
+const architectTagsOf = (linkedArchitect) => String(linkedArchitect || '')
+  .split(/,\s*(?=\d+\s*\|)/)
+  .map((tag) => tag.trim())
+  .filter(Boolean);
+
+// The account a lead counts for: the pinned account if the lead has one,
+// otherwise the first tag (same as the admin dashboard).
+const linkedAccountOf = (linkedArchitect, leadId) => {
+  const pinned = PRIMARY_ARCHITECT_BY_LEAD[String(leadId || '').trim()];
+  if (pinned && architectTagsOf(linkedArchitect).some((tag) => tag.split('|')[0].trim() === pinned)) {
+    return pinned;
+  }
+  return String(linkedArchitect || '').split('|')[0].trim();
+};
 
 const chunked = (list, size) => {
   const out = [];
@@ -54,6 +75,10 @@ export const fetchArchitectLedger = async (supabase, accountNumber, columns) => 
     .ilike('linked_architect', `${account}%`);
   if (linkedError) throw linkedError;
   const myLeadIds = new Set((linkedLeads || []).map((l) => String(l.lead_id || '').trim()).filter(Boolean));
+  // A lead pinned to this account counts even when this account is not its first tag.
+  Object.entries(PRIMARY_ARCHITECT_BY_LEAD)
+    .filter(([, pinned]) => pinned === account)
+    .forEach(([leadId]) => myLeadIds.add(leadId));
 
   // 3. Ledger rows of those leads that do not carry this architect's name.
   const known = new Set(byName.map(rowKey));
@@ -76,8 +101,8 @@ export const fetchArchitectLedger = async (supabase, accountNumber, columns) => 
     const { data, error } = await supabase.from('leads_master').select('lead_id, linked_architect').in('lead_id', ids);
     if (error) throw error;
     (data || []).forEach((l) => {
-      const linked = linkedAccountOf(l.linked_architect);
       const key = String(l.lead_id || '').trim();
+      const linked = linkedAccountOf(l.linked_architect, key);
       if (linked && !linkedByLead.has(key)) linkedByLead.set(key, linked);
     });
   }
